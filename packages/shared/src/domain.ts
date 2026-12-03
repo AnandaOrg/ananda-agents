@@ -15,6 +15,12 @@ export const VAT_RATE_BP = 2000; // 20% in basis points
 export const COMMISSION_PER_UNIT_CENTS = 50;
 export const COMMISSION_VAT_BP = 2000;
 export const STOCK_HOLD_DAYS = 7;
+/** A stock hold can be extended once, by this many days (Royi, A8). */
+export const HOLD_EXTENSION_DAYS = 7;
+/** A changed bank account receives payouts only after this many hours, so a wrong change can be cancelled. */
+export const BANK_CHANGE_HOLD_HOURS = 24;
+/** A lower price comes out of the Broker's commission, so it can be at most the commission a unit (Royi, Q04). */
+export const MAX_DISCOUNT_CENTS = 50;
 /** PRD: proforma valid 14 days (Admin app uses 7). */
 export const PROFORMA_VALIDITY_DAYS = 14;
 export const OWNERSHIP_MONTHS = 6;
@@ -123,8 +129,10 @@ export function calculateOrder(cartons: CartonsByFlavour, country: string, appro
   const clean = cleanCartons(cartons);
   const totalCartons = cartonsTotal(clean);
   const tier = tierFor(totalCartons);
+  // Never below the tier price minus the commission a unit: the discount comes out of the commission.
+  const floor = tier.unitPriceCents - MAX_DISCOUNT_CENTS;
   const discounted = approvedUnitPriceCents != null && approvedUnitPriceCents < tier.unitPriceCents;
-  const unitPriceCents = discounted ? approvedUnitPriceCents! : tier.unitPriceCents;
+  const unitPriceCents = discounted ? Math.max(approvedUnitPriceCents!, floor) : tier.unitPriceCents;
   const lines = FLAVOURS.filter((f) => clean[f]).map((flavour) => {
     const units = clean[flavour]! * UNITS_PER_CARTON;
     return { flavour, cartons: clean[flavour]!, units, unitPriceCents, lineNetCents: units * unitPriceCents };
@@ -186,21 +194,24 @@ export function dueDateFor(issuedAt: Date, paymentTermsDays: number): string {
 
 export type OwnershipState = 'not_customer' | 'free' | 'own' | 'other';
 
-/** An owner keeps a customer for 6 months after the last (non-cancelled) order, or after claiming it. */
-export function ownedUntil(lastOrderAt: Date | string | null, ownedSince: Date | string | null): Date | null {
-  const from = [lastOrderAt, ownedSince].filter(Boolean).map((d) => new Date(d!).getTime());
+/**
+ * An owner keeps a customer for 6 months after the customer's last payment (Royi, Q09: the clock starts
+ * when a payment is received), or after the customer became theirs (added, claimed, taken over).
+ */
+export function ownedUntil(lastPaidAt: Date | string | null, ownedSince: Date | string | null): Date | null {
+  const from = [lastPaidAt, ownedSince].filter(Boolean).map((d) => new Date(d!).getTime());
   if (!from.length) return null;
   return addMonths(new Date(Math.max(...from)), OWNERSHIP_MONTHS);
 }
 
 export function ownershipState(
   viewerId: string,
-  c: { ownerAgentId: string | null; lastOrderAt: Date | string | null; ownedSince: Date | string | null; pending?: boolean },
+  c: { ownerAgentId: string | null; lastPaidAt: Date | string | null; ownedSince: Date | string | null; pending?: boolean },
   now = new Date(),
 ): Exclude<OwnershipState, 'not_customer'> {
   if (!c.ownerAgentId) return 'free';
   if (c.pending) return c.ownerAgentId === viewerId ? 'own' : 'other';
-  const until = ownedUntil(c.lastOrderAt, c.ownedSince);
+  const until = ownedUntil(c.lastPaidAt, c.ownedSince);
   if (!until || until.getTime() < now.getTime()) return 'free';
   return c.ownerAgentId === viewerId ? 'own' : 'other';
 }

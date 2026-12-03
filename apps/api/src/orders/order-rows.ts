@@ -7,9 +7,17 @@ export type OrderRecord = typeof orders.$inferSelect;
 
 export const today = () => isoDate(new Date());
 
+/** coming: not closed yet · ready: closed, the payout hasn't gone out · paid: paid to the Broker. */
+export function commissionStatusOf(o: OrderRecord): OrderRow['commissionStatus'] {
+  if (o.status === 'cancelled') return 'none';
+  if (o.status !== 'invoice_issued') return 'coming';
+  return o.commissionPaidAt ? 'paid' : 'ready';
+}
+
 /** Stored status → what the agent sees (unpaid past due → "N days late"), plus commission state. */
 export function toRow(o: OrderRecord, customerName: string, reminders = 0, lastReminderAt: Date | null = null, now = today()): OrderRow {
   const late = o.status === 'waiting_for_payment' && o.dueDate < now;
+  const unpaid = o.status === 'waiting_for_payment';
   return {
     id: o.id,
     number: o.number,
@@ -19,11 +27,14 @@ export function toRow(o: OrderRecord, customerName: string, reminders = 0, lastR
     units: o.totalUnits,
     cartons: o.totalCartons,
     totalCents: o.totalCents,
+    paidCents: unpaid ? o.paidCents : o.status === 'cancelled' ? 0 : o.totalCents,
+    owedCents: unpaid ? Math.max(0, o.totalCents - o.paidCents) : 0,
     status: late ? 'late' : o.status,
     daysLate: late ? daysBetween(o.dueDate, now) : 0,
     dueDate: o.dueDate,
     commission: commissionBreakdown(o.status === 'cancelled' ? 0 : o.commissionCents),
-    commissionStatus: o.status === 'cancelled' ? 'none' : o.status === 'invoice_issued' ? 'paid' : 'coming',
+    commissionStatus: commissionStatusOf(o),
+    commissionPaidAt: o.commissionPaidAt?.toISOString() ?? null,
     paidAt: o.paidAt?.toISOString() ?? null,
     closedAt: o.status === 'invoice_issued' ? (o.invoicedAt?.toISOString() ?? null) : null,
     reminders,

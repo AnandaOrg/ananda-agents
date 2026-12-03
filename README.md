@@ -151,8 +151,12 @@ legal details and bank account (`SELLER_*` in `.env`, placeholders now).
 - **Shared backend with the Admin app.** The PRD makes the Admin app the single source of truth. This repo
   has its own database and mirrors the Admin rules in `packages/shared`. Connecting it means pointing at
   the Admin database/API or publishing one shared rules package.
-- **P2 backlog:** Events & festivals and Settings (they open a short note), Journey 1 analytics, and
-  changing the delivery address per sale.
+- **P2 backlog:** Journey 1 analytics, changing the delivery address per sale, and the rest of Settings
+  (profile, notifications, selling defaults, signed-in devices). Events, payouts, agreement and invoices,
+  and security are in.
+- **Commission invoices and payouts.** Brokers upload a monthly invoice in Settings, but a payout doesn't
+  wait for it: the stand-in Admin pays commission per closed sale. Which one gates the payout is open
+  (design plan, decision #4).
 - **NFR gaps:** 2FA and SSO, push notifications (in-app bell only), e-mail bounce webhooks (a failed send
   is caught and flagged, but a later bounce is not), error tracking, logging views of contact data, a
   data-retention job, and a light theme.

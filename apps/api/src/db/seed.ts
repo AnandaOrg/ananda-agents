@@ -79,16 +79,29 @@ async function main() {
   // A business that is in the EU register but not yet an ANANDA customer (Journey 1 starts here).
   await db.insert(s.viesCache).values({ vatNumber: 'BG203145882', valid: true, name: 'VITOSHA GARDEN RESTAURANT OOD', address: 'ul. Cherni vrah 47, 1407 Sofia', country: 'BG' });
 
-  type O = { customer: string; agent: typeof ivan; daysAgo: number; cartons: CartonsByFlavour; status: s.OrderStatusValue; lang?: 'en' | 'bg'; steps?: Partial<Record<'paid' | 'warehouse' | 'delivered' | 'invoiced' | 'cancelled', number>> };
+  type O = {
+    customer: string;
+    agent: typeof ivan;
+    daysAgo: number;
+    cartons: CartonsByFlavour;
+    status: s.OrderStatusValue;
+    lang?: 'en' | 'bg';
+    steps?: Partial<Record<'paid' | 'warehouse' | 'delivered' | 'invoiced' | 'cancelled' | 'commissionPaid', number>>;
+    /** Partly paid: received so far (Royi, Q16). */
+    partCents?: number;
+    partDaysAgo?: number;
+  };
   const os: O[] = [
-    { customer: 'varna', agent: maria, daysAgo: 245, cartons: { aloha: 10, gaia: 10, santorini: 10 }, status: 'invoice_issued', steps: { paid: 240, warehouse: 239, delivered: 236, invoiced: 235 } },
-    { customer: 'rooftop', agent: ivan, daysAgo: 95, cartons: { aloha: 10, gaia: 10, santorini: 10, kyoto: 10 }, status: 'invoice_issued', lang: 'bg', steps: { paid: 70, warehouse: 69, delivered: 66, invoiced: 64 } },
+    { customer: 'varna', agent: maria, daysAgo: 245, cartons: { aloha: 10, gaia: 10, santorini: 10 }, status: 'invoice_issued', steps: { paid: 240, warehouse: 239, delivered: 236, invoiced: 235, commissionPaid: 230 } },
+    { customer: 'rooftop', agent: ivan, daysAgo: 95, cartons: { aloha: 10, gaia: 10, santorini: 10, kyoto: 10 }, status: 'invoice_issued', lang: 'bg', steps: { paid: 70, warehouse: 69, delivered: 66, invoiced: 64, commissionPaid: 60 } },
+    // Closed 5 days ago: the commission is ready to pay.
     { customer: 'minimart', agent: ivan, daysAgo: 60, cartons: { aloha: 5, gaia: 5, kyoto: 5 }, status: 'invoice_issued', steps: { paid: 55, warehouse: 54, delivered: 50, invoiced: 5 } },
     { customer: 'wine', agent: maria, daysAgo: 40, cartons: { santorini: 15, kyoto: 10 }, status: 'delivered', steps: { paid: 36, warehouse: 35, delivered: 32 } },
     { customer: 'minimart', agent: ivan, daysAgo: 39, cartons: { aloha: 6, gaia: 6 }, status: 'cancelled', steps: { cancelled: 37 } },
     { customer: 'rooftop', agent: ivan, daysAgo: 38, cartons: { aloha: 10, gaia: 10, santorini: 10, kyoto: 10 }, status: 'waiting_for_payment', lang: 'bg' },
     { customer: 'minimart', agent: ivan, daysAgo: 20, cartons: { aloha: 4, gaia: 4, kyoto: 4 }, status: 'sent_to_warehouse', steps: { paid: 15, warehouse: 14 } },
-    { customer: 'athens', agent: ivan, daysAgo: 10, cartons: { aloha: 8, santorini: 12 }, status: 'waiting_for_payment' },
+    // Partly paid: €1,000 received of €2,472.00.
+    { customer: 'athens', agent: ivan, daysAgo: 10, cartons: { aloha: 8, santorini: 12 }, status: 'waiting_for_payment', partCents: 100_000, partDaysAgo: 4 },
     { customer: 'lisboa', agent: ivan, daysAgo: 2, cartons: { gaia: 5, kyoto: 5 }, status: 'waiting_for_payment' },
   ];
   let orderNo = 0;
@@ -123,10 +136,13 @@ async function main() {
         validUntil: isoDate(addDays(issued, PROFORMA_VALIDITY_DAYS)),
         dueDate: dueDateFor(issued, c.terms ?? 0),
         holdUntil: isoDate(addDays(issued, STOCK_HOLD_DAYS)),
+        // paid_at is when it was paid in full; a part payment only moves the customer's last payment.
         paidAt: at('paid'),
+        paidCents: o.steps?.paid != null ? calc.totalCents : (o.partCents ?? 0),
         sentToWarehouseAt: at('warehouse'),
         deliveredAt: at('delivered'),
         invoicedAt: at('invoiced'),
+        commissionPaidAt: at('commissionPaid'),
         cancelledAt: at('cancelled'),
         emailedTo: c.email,
         idempotencyKey: crypto.randomUUID(),
@@ -141,6 +157,54 @@ async function main() {
     UPDATE customers c SET last_order_at = sub.last
     FROM (SELECT customer_id, max(issued_at) AS last FROM orders WHERE status <> 'cancelled' GROUP BY customer_id) sub
     WHERE sub.customer_id = c.id`);
+  // Ownership runs from the last payment (Royi, Q09); partly paid counts as a payment.
+  await db.execute(sql`
+    UPDATE customers c SET last_paid_at = sub.last
+    FROM (SELECT customer_id, max(paid_at) AS last FROM orders WHERE paid_at IS NOT NULL GROUP BY customer_id) sub
+    WHERE sub.customer_id = c.id`);
+
+  for (const o of os.filter((x) => x.partDaysAgo != null)) {
+    await db.update(s.customers).set({ lastPaidAt: daysAgo(o.partDaysAgo!) }).where(sql`${s.customers.id} = ${ids[o.customer]}`);
+  }
+
+  // Sofia Rooftop Bar returned 10 cartons of S-0002 after the commission was paid: €120.00 comes off the next payout.
+  await db.insert(s.creditNotes).values({ orderId: orderIds[1], agentId: ivan.id, cartons: 10, amountCents: 10 * 24 * 50, createdBy: admin.id, createdAt: daysAgo(3) });
+
+  // Events & festivals: one invitation waiting for an answer, one past fair with sales (Royi, Q26).
+  const inDays = (n: number) => isoDate(addDays(new Date(), n));
+  const [fair] = await db
+    .insert(s.events)
+    .values({ name: 'Varna Wine Fair', place: 'Sea Garden, Varna', startsOn: inDays(9), endsOn: inDays(11), invitedBy: 'Royi', createdBy: admin.id })
+    .returning({ id: s.events.id });
+  await db.insert(s.eventStock).values([
+    { eventId: fair.id, flavour: 'aloha', cartons: 40 },
+    { eventId: fair.id, flavour: 'gaia', cartons: 30 },
+    { eventId: fair.id, flavour: 'santorini', cartons: 30 },
+    { eventId: fair.id, flavour: 'kyoto', cartons: 20 },
+  ]);
+  await db.insert(s.eventInvites).values([
+    { eventId: fair.id, agentId: ivan.id, createdAt: daysAgo(1) },
+    { eventId: fair.id, agentId: maria.id, createdAt: daysAgo(1) },
+  ]);
+  const [fest] = await db
+    .insert(s.events)
+    .values({ name: 'Sofia Summer Fest', place: 'South Park, Sofia', startsOn: inDays(-90), endsOn: inDays(-88), invitedBy: 'Royi', createdBy: admin.id })
+    .returning({ id: s.events.id });
+  await db.insert(s.eventStock).values([
+    { eventId: fest.id, flavour: 'aloha', cartons: 20 },
+    { eventId: fest.id, flavour: 'gaia', cartons: 20 },
+    { eventId: fest.id, flavour: 'kyoto', cartons: 10 },
+  ]);
+  await db.insert(s.eventInvites).values({
+    eventId: fest.id,
+    agentId: ivan.id,
+    answer: 'yes',
+    answeredAt: daysAgo(100),
+    cartonsSold: 36,
+    commissionCents: 36 * 24 * 50,
+    commissionPaidAt: daysAgo(80),
+    createdAt: daysAgo(105),
+  });
 
   // Sofia Rooftop Bar was already reminded once.
   await db.insert(s.paymentReminders).values({
@@ -156,13 +220,13 @@ async function main() {
   await db.insert(s.notifications).values([
     { userId: ivan.id, type: 'order_paid', params: { number: 'S-0007', customer: 'Minimart' }, link: `/orders/${orderIds[6]}`, createdAt: daysAgo(15) },
     { userId: ivan.id, type: 'customer_approved', params: { customer: 'Sea Garden Bistro' }, link: `/sales/new?customer=${ids.seagarden}`, createdAt: daysAgo(2) },
+    { userId: ivan.id, type: 'event_invited', params: { event: 'Varna Wine Fair', date: inDays(9) }, link: '/events', createdAt: daysAgo(1) },
   ]);
 
   await db.insert(s.numberSequences).values([
     { key: 'order', next: orderNo + 1 },
     { key: 'customer', next: custNo + 1 },
   ]);
-  void admin;
   console.log('Demo data loaded. Sign in with an e-mail link as ivan@ananda.test (Broker) or admin@ananda.test (Admin); locally the links arrive in Mailpit (http://localhost:8027). The first sign-in sets up the authenticator app.');
   await pool.end();
 }

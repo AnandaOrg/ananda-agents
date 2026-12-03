@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle, Info, MagnifyingGlass, Warning, WarningCircle } from '@phosphor-icons/react';
-import { isReverseCharge, parseVat, type SearchResult } from '@ananda-agents/shared';
+import { TAKE_OVER_REASONS, isReverseCharge, parseVat, type SearchResult } from '@ananda-agents/shared';
 import { api, post, ApiError } from '../lib/api';
 import { keys, useErrorText, useFmt } from '../lib/hooks';
 import { Panel, Spinner } from './ui';
@@ -69,16 +69,18 @@ function Result({ data, onAdd, onRetry, onClose }: { data: NonNullable<SearchRes
   const errorText = useErrorText();
   const { vies, ananda } = data;
   const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const toast = useToast();
 
+  // Ask to claim (Royi, Q07): an Admin approves claims the same business day; the answer comes as a notification.
   const claim = useMutation({
     mutationFn: () => post(`/customers/${ananda.customerId}/claim`),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.customers });
-      onClose();
-      router.push(`/sales/new?customer=${ananda.customerId}`);
+      toast(t('claimSent'));
+      onRetry();
     },
   });
-  const takeOver = useMutation({ mutationFn: () => post(`/customers/${ananda.customerId}/take-over`, { note }), onSuccess: onRetry });
+  const takeOver = useMutation({ mutationFn: () => post(`/customers/${ananda.customerId}/take-over`, { reason, note: note.trim() || undefined }), onSuccess: onRetry });
   const remind = useMutation({ mutationFn: () => post(`/customers/${ananda.customerId}/remind-when-free`), onSuccess: onRetry });
 
   return (
@@ -140,10 +142,11 @@ function Result({ data, onAdd, onRetry, onClose }: { data: NonNullable<SearchRes
             <p className="muted small">
               {t('agentNone')} · {ananda.lastOrderDate ? t('lastOrder', { date: fmt.date(ananda.lastOrderDate, true) }) : t('noOrders')}
             </p>
-            <p>{t('claimText')}</p>
-            <button className="btn btn-primary" disabled={claim.isPending} onClick={() => claim.mutate()}>
-              {t('claim')} <ArrowRight size={16} className="flip" />
+            <p className="small muted">{t('claimAdmin')}</p>
+            <button className="btn btn-primary" disabled={claim.isPending || ananda.claimPending} onClick={() => claim.mutate()}>
+              {ananda.claimPending ? t('claimRequested') : t('claim')} {!ananda.claimPending && <ArrowRight size={16} className="flip" />}
             </button>
+            <p className="small muted" style={{ textAlign: 'center' }}>{ananda.claimPending ? t('claimSent') : t('claimThen')}</p>
             {claim.error && <p className="error-text">{errorText(claim.error)}</p>}
           </>
         )}
@@ -163,10 +166,19 @@ function Result({ data, onAdd, onRetry, onClose }: { data: NonNullable<SearchRes
             ) : (
               <>
                 <label className="field">
-                  <span className="label">{t('takeOverNote')}</span>
-                  <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
+                  <span className="label">{t('takeOverReason')}</span>
+                  <select className="select" value={reason} onChange={(e) => setReason(e.target.value)}>
+                    <option value="" disabled>{t('chooseReason')}</option>
+                    {TAKE_OVER_REASONS.map((r) => (
+                      <option key={r} value={r}>{t(`reason_${r}`, { name: ananda.agentName ?? '' })}</option>
+                    ))}
+                  </select>
                 </label>
-                <button className="btn btn-primary" disabled={takeOver.isPending} onClick={() => takeOver.mutate()}>{t('takeOver')}</button>
+                <label className="field">
+                  <span className="label">{t('takeOverNote')}</span>
+                  <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={t('takeOverNoteHint')} />
+                </label>
+                <button className="btn btn-primary" disabled={takeOver.isPending || !reason} onClick={() => takeOver.mutate()}>{t('takeOver')}</button>
               </>
             )}
             {ananda.freeFrom &&
@@ -175,6 +187,7 @@ function Result({ data, onAdd, onRetry, onClose }: { data: NonNullable<SearchRes
               ) : (
                 <button className="btn" disabled={remind.isPending} onClick={() => remind.mutate()}>{t('remindFree')}</button>
               ))}
+            {!ananda.takeOverPending && <p className="small muted" style={{ textAlign: 'center' }}>{t('adminDecides')}</p>}
             {(takeOver.error || remind.error) && <p className="error-text">{errorText(takeOver.error ?? remind.error)}</p>}
           </>
         )}

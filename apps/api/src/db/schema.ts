@@ -1,6 +1,6 @@
 // Database schema. Money in integer cents. Contact data and IBANs are stored encrypted
 // (AES-256-GCM, see core/crypto.ts); columns ending in _enc hold ciphertext.
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const pk = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -10,11 +10,11 @@ export const roleEnum = pgEnum('role', ['agent', 'admin']);
 export const localeEnum = pgEnum('locale', ['en', 'bg', 'he']);
 export const themeEnum = pgEnum('theme', ['system', 'light', 'dark']);
 export const proformaLanguageEnum = pgEnum('proforma_language', ['en', 'bg', 'he']);
-export const customerStatusEnum = pgEnum('customer_status', ['waiting_for_approval', 'active', 'rejected']);
+export const customerStatusEnum = pgEnum('customer_status', ['waiting_for_approval', 'active', 'rejected', 'needs_changes']);
 export const customerSourceEnum = pgEnum('customer_source', ['vies', 'manual']);
 export const flavourEnum = pgEnum('flavour', ['aloha', 'gaia', 'santorini', 'kyoto']);
 export const orderStatusEnum = pgEnum('order_status', ['waiting_for_payment', 'paid', 'sent_to_warehouse', 'delivered', 'invoice_issued', 'cancelled']);
-export const requestTypeEnum = pgEnum('request_type', ['take_over', 'price', 'correction']);
+export const requestTypeEnum = pgEnum('request_type', ['take_over', 'price', 'correction', 'claim']);
 export const requestStatusEnum = pgEnum('request_status', ['pending', 'approved', 'declined']);
 
 export const users = pgTable('users', {
@@ -32,6 +32,17 @@ export const users = pgTable('users', {
   ibanLast4: text('iban_last4'),
   bank: text('bank'),
   bic: text('bic'),
+  /** A changed bank account, waiting `pending_from` before payouts go to it; the Broker can cancel it until then. */
+  pendingHolder: text('pending_holder'),
+  pendingIbanEnc: text('pending_iban_enc'),
+  pendingIbanLast4: text('pending_iban_last4'),
+  pendingBank: text('pending_bank'),
+  pendingBic: text('pending_bic'),
+  pendingFrom: ts('pending_from'),
+  /** A new sign-in e-mail, waiting for the link sent to it to be opened. */
+  pendingEmail: text('pending_email'),
+  pendingEmailTokenHash: text('pending_email_token_hash'),
+  pendingEmailExpiresAt: ts('pending_email_expires_at'),
   active: boolean('active').notNull().default(true),
   /** Authenticator-app (TOTP) secret, encrypted; a pending one while set-up is not confirmed yet. */
   totpSecretEnc: text('totp_secret_enc'),
@@ -93,6 +104,8 @@ export const customers = pgTable(
     ownerAgentId: uuid('owner_agent_id').references(() => users.id),
     ownedSince: ts('owned_since'),
     lastOrderAt: ts('last_order_at'),
+    /** Last payment received from this customer: the 6-month ownership clock runs from it (Royi, Q09). */
+    lastPaidAt: ts('last_paid_at'),
     createdBy: uuid('created_by').references(() => users.id),
     approvedAt: ts('approved_at'),
     createdAt: createdAt(),
@@ -137,10 +150,18 @@ export const orders = pgTable(
     validUntil: date('valid_until').notNull(),
     dueDate: date('due_date').notNull(),
     holdUntil: date('hold_until').notNull(),
+    /** Extended once by the Broker (HOLD_EXTENSION_DAYS); the hold can't be extended again. */
+    holdExtendedAt: ts('hold_extended_at'),
+    holdEndingNotifiedAt: ts('hold_ending_notified_at'),
+    holdEndedNotifiedAt: ts('hold_ended_notified_at'),
+    /** Received so far. Below the total = partly paid; the stock stays reserved until it's paid in full. */
+    paidCents: integer('paid_cents').notNull().default(0),
     paidAt: ts('paid_at'),
     sentToWarehouseAt: ts('sent_to_warehouse_at'),
     deliveredAt: ts('delivered_at'),
     invoicedAt: ts('invoiced_at'),
+    /** The Broker's commission was paid out (after the sale closed). */
+    commissionPaidAt: ts('commission_paid_at'),
     cancelledAt: ts('cancelled_at'),
     emailedTo: text('emailed_to'),
     emailError: text('email_error'),
@@ -176,6 +197,8 @@ export const requests = pgTable(
     orderId: uuid('order_id').references(() => orders.id),
     note: text('note'),
     targetUnitPriceCents: integer('target_unit_price_cents'),
+    /** Corrections: cartons per flavour before → after. */
+    lines: jsonb('lines').$type<{ flavour: 'aloha' | 'gaia' | 'santorini' | 'kyoto'; from: number; to: number }[]>(),
     /** Price requests: the order that used the approved price. */
     usedByOrderId: uuid('used_by_order_id'),
     decisionNote: text('decision_note'),
@@ -247,6 +270,94 @@ export const numberSequences = pgTable('number_sequences', {
   key: text('key').primaryKey(),
   next: integer('next').notNull(),
 });
+
+/** How a call about a late payment went (Royi, Q22). Saved on the order, so the Admin sees it too. */
+export const callOutcomes = pgTable(
+  'call_outcomes',
+  {
+    id: pk(),
+    orderId: uuid('order_id').notNull().references(() => orders.id),
+    agentId: uuid('agent_id').notNull().references(() => users.id),
+    outcome: text('outcome').notNull(),
+    note: text('note'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('call_outcomes_order_idx').on(t.orderId, t.createdAt)],
+);
+
+/** Cartons returned after the commission was earned: the commission on them comes off the next payout (Royi, A5). */
+export const creditNotes = pgTable(
+  'credit_notes',
+  {
+    id: pk(),
+    orderId: uuid('order_id').notNull().references(() => orders.id),
+    agentId: uuid('agent_id').notNull().references(() => users.id),
+    cartons: integer('cartons').notNull(),
+    /** Commission taken back, before VAT. */
+    amountCents: integer('amount_cents').notNull(),
+    /** Set when it was taken off a payout. */
+    settledAt: ts('settled_at'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('credit_notes_agent_idx').on(t.agentId)],
+);
+
+/** Fairs and festivals the Admin invites Brokers to sell at (Royi, Q26). */
+export const events = pgTable('events', {
+  id: pk(),
+  name: text('name').notNull(),
+  place: text('place').notNull(),
+  startsOn: date('starts_on').notNull(),
+  endsOn: date('ends_on').notNull(),
+  invitedBy: text('invited_by'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const eventStock = pgTable(
+  'event_stock',
+  {
+    eventId: uuid('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+    flavour: flavourEnum('flavour').notNull(),
+    cartons: integer('cartons').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.flavour] })],
+);
+
+export const eventInvites = pgTable(
+  'event_invites',
+  {
+    eventId: uuid('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+    agentId: uuid('agent_id').notNull().references(() => users.id),
+    /** yes | no; null until the Broker answers. */
+    answer: text('answer'),
+    answeredAt: ts('answered_at'),
+    cartonsSold: integer('cartons_sold'),
+    commissionCents: integer('commission_cents'),
+    commissionPaidAt: ts('commission_paid_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.agentId] }), index('event_invites_agent_idx').on(t.agentId)],
+);
+
+/** Files: the signed broker agreement (uploaded by the Admin) and monthly commission invoices (by the Broker). */
+export const documents = pgTable(
+  'documents',
+  {
+    id: pk(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    /** Invoices: the month they're for, yyyy-mm. */
+    month: text('month'),
+    filename: text('filename').notNull(),
+    contentType: text('content_type').notNull(),
+    dataB64: text('data_b64').notNull(),
+    uploadedBy: uuid('uploaded_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('documents_user_idx').on(t.userId, t.kind)],
+);
 
 export type CustomerId = (typeof customers.$inferSelect)['id'];
 export type OrderStatusValue = (typeof orderStatusEnum.enumValues)[number];

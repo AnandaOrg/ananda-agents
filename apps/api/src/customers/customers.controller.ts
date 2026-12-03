@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Inject } from '@nestjs/common';
-import { newCustomerSchema, optionalNoteSchema, priceRequestSchema, type NewCustomerInput } from '@ananda-agents/shared';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Inject } from '@nestjs/common';
+import { customerFixSchema, newCustomerSchema, priceRequestSchema, takeOverSchema, type CustomerFixInput, type NewCustomerInput } from '@ananda-agents/shared';
 import { CurrentUser, Roles, type AuthUser } from '../core/context';
 import { ZodPipe } from '../core/zod.pipe';
 import { CustomersService } from './customers.service';
@@ -35,8 +35,14 @@ export class CustomersController {
   }
 
   @Post(':id/take-over')
-  takeOver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(optionalNoteSchema)) body: { note?: string }) {
-    return this.customers.requestTakeOver(user, id, body.note);
+  takeOver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(takeOverSchema)) body: { reason: string; note?: string }) {
+    return this.customers.requestTakeOver(user, id, body.reason, body.note);
+  }
+
+  /** Fix and send: a customer the Admin sent back for changes goes for approval again. */
+  @Put(':id')
+  fix(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(customerFixSchema)) body: CustomerFixInput) {
+    return this.customers.fix(user, id, body);
   }
 
   @Post(':id/remind-when-free')

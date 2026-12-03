@@ -1,7 +1,7 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
-import { formatDate, formatMoney, formatNumber, type Collections, type CustomerDetail, type CustomersOverview, type Earnings, type Me, type NotificationsList, type OrderDetail, type OrderRow } from '@ananda-agents/shared';
+import { formatDate, formatMoney, formatNumber, type Collections, type CustomerDetail, type CustomersOverview, type Earnings, type EventsOverview, type Me, type NotificationsList, type OrderDetail, type OrderRow, type SettingsDocs } from '@ananda-agents/shared';
 import { api, ApiError } from './api';
 
 export const keys = {
@@ -13,6 +13,8 @@ export const keys = {
   collections: ['collections'],
   earnings: ['earnings'],
   notifications: ['notifications'],
+  events: ['events'],
+  docs: ['docs'],
 };
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>('/me'), staleTime: 60_000 });
@@ -23,6 +25,8 @@ export const useOrders = () => useQuery({ queryKey: keys.orders, queryFn: () => 
 export const useOrder = (id: string) => useQuery({ queryKey: keys.order(id), queryFn: () => api<OrderDetail>(`/orders/${id}`) });
 export const useCollections = (enabled = true) => useQuery({ queryKey: keys.collections, queryFn: () => api<Collections>('/collections'), enabled });
 export const useEarnings = () => useQuery({ queryKey: keys.earnings, queryFn: () => api<Earnings>('/earnings') });
+export const useEvents = (enabled = true) => useQuery({ queryKey: keys.events, queryFn: () => api<EventsOverview>('/events'), enabled });
+export const useDocs = () => useQuery({ queryKey: keys.docs, queryFn: () => api<SettingsDocs>('/me/documents') });
 export const useNotifications = () =>
   useQuery({ queryKey: keys.notifications, queryFn: () => api<NotificationsList>('/notifications'), refetchInterval: 20_000, refetchOnWindowFocus: true });
 

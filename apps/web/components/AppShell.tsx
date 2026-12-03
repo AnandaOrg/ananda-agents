@@ -5,12 +5,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, Bank, Bell, CaretRight, Check, CheckCircle, Coins, Confetti, CurrencyEur, Gear, Globe, HandCoins, House, List, LockSimple, Moon,
-  Plus, Receipt, ShieldCheck, SignOut, Sun, Translate, Tray, UserCirclePlus, Users, Warning, WarningCircle, WifiSlash, X, type Icon,
+  ArrowLeft, Bank, CaretRight, Check, CheckCircle, Clock, Coins, Confetti, CurrencyEur, Gear, Globe, HandCoins, House, List, LockSimple, Moon,
+  PencilSimpleLine, Plus, Receipt, ShieldCheck, SignOut, Sun, Translate, Tray, UserCirclePlus, Users, Warning, WarningCircle, WifiSlash, X, XCircle, type Icon,
 } from '@phosphor-icons/react';
 import { LOCALES, THEMES, type AppNotification, type Locale, type NotificationType, type Theme } from '@ananda-agents/shared';
 import { patch, post, put, SIGNED_OUT_EVENT } from '../lib/api';
-import { keys, useCollections, useCustomers, useErrorText, useFmt, useMe, useNotifications } from '../lib/hooks';
+import { keys, useCollections, useCustomers, useErrorText, useEvents, useFmt, useMe, useNotifications } from '../lib/hooks';
 import { applyTheme, resolvedTheme } from '../lib/theme';
 import { Panel, Pill, Spinner, initials } from './ui';
 import { useToast } from './toast';
@@ -68,6 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isAgent = me.data?.role === 'agent';
   const customers = useCustomers(isAgent);
   const collections = useCollections(isAgent);
+  const events = useEvents(isAgent);
   const fmt = useFmt();
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [panel, setPanel] = useState<null | 'notifications' | 'profile' | 'payment' | { note: string; title: string }>(null);
@@ -101,6 +102,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         { href: '/collections', label: t('nav.collections'), icon: HandCoins, end: late > 0 ? <span className="bad num">{fmt.money(late, true)}</span> : null, alert: late > 0 },
         { href: '/earnings', label: t('nav.earnings'), icon: Coins },
       ];
+  // Events & festivals has its own place in the side menu; on the phone it opens from the profile menu.
+  const invitations = events.data?.kpi.waiting ?? 0;
+  const sideNav = isAgent
+    ? [...nav, { href: '/events', label: t('nav.events'), icon: Confetti, end: invitations ? <span className="badge badge-accent">{invitations}</span> : null, alert: invitations > 0 }]
+    : nav;
   const current = (href: string) => (pathname === href || pathname.startsWith(href + '/') ? 'page' : undefined);
   // Focused flows hide the phone tab bar (New sale, Review, Sent).
   const focused = pathname.startsWith('/sales/');
@@ -119,7 +125,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a className="sr-only" href="#content">{t('nav.skip')}</a>
       <div className={`shell ${focused ? 'focused' : ''}`}>
         <div className="sidebar-slot">
-          <Sidebar nav={nav} current={current} isAdmin={isAdmin} needsBank={needsBank} avatar={avatar} onProfile={() => setPanel('profile')} onPayment={() => setPanel('payment')} />
+          <Sidebar nav={sideNav} current={current} isAdmin={isAdmin} needsBank={needsBank} avatar={avatar} onProfile={() => setPanel('profile')} onPayment={() => setPanel('payment')} />
         </div>
 
         <div className="main">
@@ -133,8 +139,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             ) : (
               <span className="phone-brand">
-                <span className="brand-mark" aria-hidden>A</span>
-                <span className="brand-word">ANANDA</span>
+                <span className="brand-mark" aria-hidden />
+                <span className="brand-word" role="img" aria-label="ANANDA" />
               </span>
             )}
             <nav className="crumbs" aria-label="Breadcrumb">
@@ -154,11 +160,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               )}
             </nav>
             <div className="tools">
+              <span className="desk-only header-date num">{fmt.date(new Date(), true)}</span>
+              <NotificationsBell open={panel === 'notifications'} onToggle={() => setPanel(panel === 'notifications' ? null : 'notifications')} />
               <span className="desk-only row-flex" style={{ gap: 8 }}>
                 <LanguageButton />
                 <ThemeButton />
               </span>
-              <NotificationsBell open={panel === 'notifications'} onToggle={() => setPanel(panel === 'notifications' ? null : 'notifications')} />
               <button className="icon-btn icon-btn-plain phone-only" style={{ padding: 0 }} onClick={() => setPanel('profile')} aria-label={t('nav.profile')}>
                 {avatar}
               </button>
@@ -195,7 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {panel === 'notifications' && <NotificationsPopover onClose={() => setPanel(null)} />}
       {panel === 'profile' && me.data && (
-        <ProfilePanel onClose={() => setPanel(null)} onPayment={() => setPanel('payment')} onNote={(title, note) => setPanel({ title, note })} />
+        <ProfilePanel onClose={() => setPanel(null)} onPayment={() => setPanel('payment')} invitations={invitations} />
       )}
       {panel === 'payment' && me.data && <PaymentDetailsPanel onClose={() => setPanel(null)} />}
       {panel && typeof panel === 'object' && (
@@ -277,8 +284,8 @@ function Sidebar({
   return (
     <aside className="sidebar" data-open={open} ref={ref} aria-label="ANANDA" onPointerEnter={onEnter} onPointerLeave={onLeave}>
       <div className="brand">
-        <span className="brand-mark" aria-hidden>A</span>
-        <span className="brand-word">ANANDA</span>
+        <span className="brand-mark" aria-hidden />
+        <span className="brand-word" role="img" aria-label="ANANDA" />
         <span className="brand-tag tag">{isAdmin ? t('common.admin') : t('nav.appTag')}</span>
         <button ref={toggleRef} className="icon-btn icon-btn-plain rail-toggle" onClick={() => (open ? close() : setOpen(true))} aria-expanded={open} aria-label={open ? t('nav.closeMenu') : t('nav.openMenu')}>
           {open ? <X size={18} /> : <List size={20} />}
@@ -467,6 +474,15 @@ const NOTIF_ICON: Record<NotificationType, { icon: Icon; tone?: 'good' | 'bad' |
   price_approved: { icon: CurrencyEur, tone: 'good' },
   price_declined: { icon: CurrencyEur, tone: 'bad' },
   correction_resolved: { icon: CheckCircle },
+  correction_approved: { icon: CheckCircle, tone: 'good' },
+  correction_declined: { icon: XCircle, tone: 'bad' },
+  claim_approved: { icon: UserCirclePlus, tone: 'good' },
+  claim_declined: { icon: WarningCircle, tone: 'bad' },
+  customer_sent_back: { icon: PencilSimpleLine, tone: 'bad' },
+  hold_ending: { icon: Clock, tone: 'accent' },
+  hold_ended: { icon: LockSimple, tone: 'bad' },
+  event_invited: { icon: Confetti, tone: 'accent' },
+  credit_note: { icon: Receipt, tone: 'bad' },
   customer_free: { icon: Users, tone: 'accent' },
   order_paid: { icon: HandCoins, tone: 'good' },
   order_delivered: { icon: Receipt, tone: 'good' },
@@ -474,7 +490,16 @@ const NOTIF_ICON: Record<NotificationType, { icon: Icon; tone?: 'good' | 'bad' |
   email_bounced: { icon: WarningCircle, tone: 'bad' },
 };
 // Only things the person is waiting on raise a toast (design system › Toast › Incoming).
-const INCOMING: Partial<Record<NotificationType, 'newSale' | 'open'>> = { customer_approved: 'newSale', price_approved: 'open', take_over_approved: 'newSale' };
+const INCOMING: Partial<Record<NotificationType, 'newSale' | 'open'>> = {
+  customer_approved: 'newSale',
+  price_approved: 'open',
+  take_over_approved: 'newSale',
+  claim_approved: 'newSale',
+  correction_approved: 'open',
+  correction_declined: 'open',
+  customer_sent_back: 'open',
+  hold_ending: 'open',
+};
 
 function useNotificationText() {
   const t = useTranslations('notifications');
@@ -483,9 +508,15 @@ function useNotificationText() {
     const p: Record<string, string> = { ...n.params };
     if (p.price) p.price = fmt.money(Number(p.price));
     if (p.amount) p.amount = fmt.money(Number(p.amount));
+    if (p.date) p.date = fmt.date(p.date, true);
+    // Declines and send-backs carry the Admin's reason (Royi: "the broker gets the reason").
+    const reason = (p.note || p.reason || '').trim();
+    const withReason = reason && t.has(`${n.type}_reason`) ? `${n.type}_reason` : n.type;
+    // Hold notices say whether it can still be extended, and whether the customer was told.
+    const variant = n.type === 'hold_ending' && p.extended ? 'hold_ending_extended' : n.type === 'hold_ended' && p.told ? 'hold_ended_told' : withReason;
     return {
-      title: t.has(`titles.${n.type}`) ? t(`titles.${n.type}`) : n.type,
-      body: t.has(n.type) ? t(n.type, p) : '',
+      title: t.has(`titles.${n.type}`) ? t(`titles.${n.type}`, { ...p, admin: p.admin || 'ANANDA' }) : n.type,
+      body: t.has(variant) ? t(variant, { ...p, reason, admin: p.admin || 'ANANDA' }) : '',
     };
   };
 }
@@ -536,8 +567,7 @@ function NotificationsBell({ open, onToggle }: { open: boolean; onToggle: () => 
   const unread = list.data?.unread ?? 0;
   return (
     <button className="icon-btn" onClick={onToggle} aria-expanded={open} aria-label={unread ? t('nav.notificationsNew', { n: unread }) : t('nav.notifications')}>
-      <Tray size={18} className="desk-only" />
-      <Bell size={18} className="phone-only" />
+      <Tray size={18} />
       {unread > 0 && <span className="count">{unread}</span>}
     </button>
   );
@@ -613,7 +643,7 @@ function NotificationsPopover({ onClose }: { onClose: () => void }) {
         <div className="np-body">
           {list.data && !list.data.items.length && (
             <div className="state">
-              <span className="icon-box" aria-hidden><Bell size={24} /></span>
+              <span className="icon-box" aria-hidden><Tray size={24} /></span>
               <h2>{t('emptyTitle')}</h2>
               <p>{t('emptyText')}</p>
             </div>
@@ -629,7 +659,7 @@ function NotificationsPopover({ onClose }: { onClose: () => void }) {
             <div key={g.key}>
               <div className="np-group">{t(g.key)}</div>
               {g.items.map((n) => {
-                const { icon: I, tone } = NOTIF_ICON[n.type] ?? { icon: Bell };
+                const { icon: I, tone } = NOTIF_ICON[n.type] ?? { icon: Tray };
                 const { title, body } = text(n);
                 return (
                   <button key={n.id} className={`notif ${n.read ? 'read' : ''}`} onClick={() => open(n)}>
@@ -663,8 +693,13 @@ function NotificationsPopover({ onClose }: { onClose: () => void }) {
 
 // ---------- Profile (screen 12) ----------
 
-function ProfilePanel({ onClose, onPayment, onNote }: { onClose: () => void; onPayment: () => void; onNote: (title: string, note: string) => void }) {
+function ProfilePanel({ onClose, onPayment, invitations }: { onClose: () => void; onPayment: () => void; invitations: number }) {
   const t = useTranslations();
+  const router = useRouter();
+  const go = (href: string) => {
+    onClose();
+    router.push(href);
+  };
   const me = useMe().data!;
   const qc = useQueryClient();
   const setLang = useLanguage();
@@ -700,11 +735,11 @@ function ProfilePanel({ onClose, onPayment, onNote }: { onClose: () => void; onP
           </button>
         )}
         {me.role === 'agent' && (
-          <button className="menu-item" onClick={() => onNote(t('profile.events'), t('profile.eventsNote'))}>
+          <button className="menu-item" onClick={() => go('/events')}>
             <Confetti size={20} />
             {t('profile.events')}
             <span className="end">
-              <Pill tone="mute" dot={false}>{t('profile.ifInvited')}</Pill>
+              {invitations > 0 && <Pill tone="info">{t('profile.invitations', { n: invitations })}</Pill>}
               <CaretRight size={16} className="chev" />
             </span>
           </button>
@@ -738,7 +773,7 @@ function ProfilePanel({ onClose, onPayment, onNote }: { onClose: () => void; onP
             ))}
           </span>
         </div>
-        <button className="menu-item" onClick={() => onNote(t('profile.settings'), t('profile.settingsNote'))}>
+        <button className="menu-item" onClick={() => go(me.role === 'agent' ? '/settings' : '/admin')}>
           <Gear size={20} />
           {t('profile.settings')}
           <span className="end">
@@ -776,11 +811,13 @@ export function PaymentDetailsPanel({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(h);
   }, [iban]);
 
+  const fmt = useFmt();
   const save = useMutation({
-    mutationFn: () => put('/me/payment-details', { accountHolder: holder, iban }),
-    onSuccess: () => {
+    mutationFn: () => put<{ from: string | null }>('/me/payment-details', { accountHolder: holder, iban }),
+    onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: keys.me });
-      toast(t('saved'));
+      // A change to an existing account waits 24 hours, so a change the Broker didn't make can be cancelled.
+      toast(res.from ? t('changeSaved', { when: `${fmt.date(res.from, true)}, ${new Date(res.from).toLocaleTimeString(fmt.locale, { hour: '2-digit', minute: '2-digit' })}` }) : t('saved'));
       onClose();
     },
   });
@@ -837,6 +874,7 @@ export function PaymentDetailsPanel({ onClose }: { onClose: () => void }) {
           <input className="input num" readOnly value={check?.bic ?? me.payment.bic ?? ''} />
         </label>
       </div>
+      {me.payment.isSet && <p className="hint">{t('changeWaits')}</p>}
       <p className="hint row-flex" style={{ gap: 6, alignItems: 'flex-start' }}>
         <ShieldCheck size={16} style={{ flex: 'none', marginBlockStart: 1 }} /> {t('private')}
       </p>

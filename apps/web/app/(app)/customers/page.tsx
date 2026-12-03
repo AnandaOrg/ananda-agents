@@ -7,6 +7,7 @@ import { CaretRight, MagnifyingGlass, Plus, UserPlus, WarningCircle } from '@pho
 import { parseVat } from '@ananda-agents/shared';
 import { useCrumbs, BankBanner } from '../../../components/AppShell';
 import { FindPanel } from '../../../components/FindPanel';
+import { FixCustomerPanel } from '../../../components/FixCustomerPanel';
 import { CustomerStatusChip, PageHeader, QueryError, SkeletonRows, SkeletonTiles, Tile } from '../../../components/ui';
 import { useCustomers, useFmt } from '../../../lib/hooks';
 
@@ -28,6 +29,7 @@ function Customers() {
   const data = useCustomers();
   const [q, setQ] = useState(params.get('q') ?? '');
   const [find, setFind] = useState<string | null>(params.get('q') && parseVat(params.get('q')!) ? params.get('q') : null);
+  const [fix, setFix] = useState<string | null>(null);
   useCrumbs([{ label: t('title') }]);
 
   const filtered = useMemo(() => {
@@ -58,6 +60,17 @@ function Customers() {
         }
       />
       <BankBanner />
+      {data.data?.customers
+        .filter((c) => c.chip.kind === 'needs_changes')
+        .map((c) => (
+          <div key={c.id} className="banner banner-warn" role="note">
+            <div className="grow stack-sm" style={{ gap: 2 }}>
+              <span className="banner-title">{t('cameBack', { name: c.name })}</span>
+              <span className="small muted">{t('cameBackText', { reason: c.reason ?? '—' })}</span>
+            </div>
+            <button className="btn btn-sm btn-primary" onClick={() => setFix(c.id)}>{t('fixAndSend')}</button>
+          </div>
+        ))}
       {data.isLoading && <SkeletonTiles n={3} />}
       {kpi && (
         <>
@@ -102,6 +115,7 @@ function Customers() {
             <Link key={c.id} href={`/customers/${c.id}`} className="list-row">
               <span className="cell-main">
                 <span className="strong">{c.name}</span>
+                {c.chip.kind === 'needs_changes' && c.reason && <span className="small muted">{t('adminSays', { reason: c.reason })}</span>}
                 <span className="small muted num phone-only">{c.lastOrder ? t('lastOrderOn', { date: fmt.date(c.lastOrder.date, true) }) : t('newCustomer')}</span>
               </span>
               <span className="num hide-phone">{c.lastOrder ? `${c.lastOrder.number} · ${fmt.date(c.lastOrder.date, true)}` : <span className="muted">{t('newCustomer')}</span>}</span>
@@ -124,6 +138,7 @@ function Customers() {
           </button>
         </div>
       )}
+      {fix && <FixCustomerPanel id={fix} onClose={() => setFix(null)} />}
       {find !== null && (
         <FindPanel
           initialQuery={find}

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { CollectionRow } from '@ananda-agents/shared';
 import { useCrumbs } from '../../../components/AppShell';
-import { ChaseActions } from '../../../components/ChaseActions';
+import { ChaseActions, useCallOutcomeText } from '../../../components/ChaseActions';
 import { OrderChip, PageHeader, QueryError, SkeletonRows, SkeletonTiles, Tile } from '../../../components/ui';
 import { useCollections, useFmt } from '../../../lib/hooks';
 
@@ -51,6 +51,7 @@ export default function CollectionsPage() {
 function Rows({ rows, foot }: { rows: CollectionRow[]; foot?: string }) {
   const t = useTranslations('collections');
   const fmt = useFmt();
+  const callText = useCallOutcomeText();
   return (
     <div className="list" style={{ '--cols': COLS } as React.CSSProperties}>
       <div className="list-head">
@@ -65,12 +66,14 @@ function Rows({ rows, foot }: { rows: CollectionRow[]; foot?: string }) {
             <span className="strong">{r.customerName}</span>
             <span className="small muted num">
               {r.number} · {r.status === 'late' ? (r.lastReminderAt ? t('lastReminder', { date: fmt.date(r.lastReminderAt) }) : t('noReminder')) : t('dueOn', { date: fmt.date(r.dueDate) })}
+              {r.paidCents > 0 && ` · ${t('partly', { received: fmt.money(r.paidCents) })}`}
             </span>
+            {r.lastCall && <span className="small muted">{t('called', { date: fmt.date(r.lastCall.at), outcome: callText(r.lastCall) })}</span>}
           </Link>
           <span className="end-phone">
             <OrderChip status={r.status} daysLate={r.daysLate} />
           </span>
-          <span className="end num strong">{fmt.money(r.totalCents)}</span>
+          <span className="end num strong">{fmt.money(r.owedCents)}</span>
           <span className="end">
             <ChaseActions variant="menu" orderId={r.id} number={r.number} customerName={r.customerName} phone={r.phone} email={r.email} />
           </span>

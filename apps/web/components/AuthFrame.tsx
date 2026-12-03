@@ -5,7 +5,10 @@ import type { ReactNode } from 'react';
 export function AuthFrame({ title, sub, children, wide }: { title: ReactNode; sub?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <main className="login">
-      <span className="wordmark" aria-label="ANANDA">ANANDA</span>
+      <span className="wordmark">
+        <span className="brand-mark" aria-hidden />
+        <span className="brand-word" role="img" aria-label="ANANDA" />
+      </span>
       <div className="heads">
         <h1 className="title-1">{title}</h1>
         {sub && <p className="muted">{sub}</p>}

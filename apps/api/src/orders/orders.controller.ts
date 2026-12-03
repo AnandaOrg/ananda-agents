@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Res, Inject } from '@nestjs/common';
 import type { Response } from 'express';
-import { noteSchema, reminderSchema, saleSchema, type SaleInput } from '@ananda-agents/shared';
+import { callOutcomeSchema, correctionSchema, reminderSchema, saleSchema, type CallOutcomeKind, type CartonsByFlavour, type SaleInput } from '@ananda-agents/shared';
 import { CurrentUser, Roles, type AuthUser } from '../core/context';
 import { ZodPipe } from '../core/zod.pipe';
 import { OrdersService } from './orders.service';
@@ -38,8 +38,18 @@ export class OrdersController {
   }
 
   @Post('orders/:id/corrections')
-  correction(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(noteSchema)) body: { note: string }) {
-    return this.orders.requestCorrection(user, id, body.note);
+  correction(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(correctionSchema)) body: { note?: string; cartons?: CartonsByFlavour }) {
+    return this.orders.requestCorrection(user, id, body);
+  }
+
+  @Post('orders/:id/extend-hold')
+  extendHold(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.extendHold(user, id);
+  }
+
+  @Post('orders/:id/call-outcomes')
+  callOutcome(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(callOutcomeSchema)) body: { outcome: CallOutcomeKind; note?: string }) {
+    return this.orders.saveCallOutcome(user, id, body.outcome, body.note);
   }
 
   @Get('orders/:id/reminder-draft')

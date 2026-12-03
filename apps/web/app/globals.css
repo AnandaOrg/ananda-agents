@@ -55,8 +55,11 @@ h1, h2, h3, p { margin: 0; }
 .sidebar-slot { position: relative; }
 .sidebar { position: sticky; inset-block-start: var(--page-margin); height: calc(100dvh - 2 * var(--page-margin)); width: var(--sidebar-width); display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-2); background: var(--surface-1); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); z-index: 40; }
 .brand { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-2) var(--space-2); min-height: var(--control-sm); }
-.brand-mark { width: 36px; height: 36px; flex: none; border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 1px var(--accent-edge); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 16px; }
-.brand-word { font-weight: 500; letter-spacing: 0.25em; }
+.brand-mark { position: relative; width: 36px; height: 36px; flex: none; border-radius: var(--radius-md); background: #D95342; overflow: hidden; }
+/* The Ananda symbol on a rounded red tile (design round, 23–24 Nov); the same in light and dark. */
+.brand-mark::before { content: ""; position: absolute; inset: 24% 9%; background: #FCF1E6; -webkit-mask: url(/brand/symbol.svg) center / contain no-repeat; mask: url(/brand/symbol.svg) center / contain no-repeat; }
+/* The hand-drawn ANANDA wordmark, drawn in the text colour so it follows the theme. */
+.brand-word { display: inline-block; flex: none; width: 76px; height: 18px; background: currentColor; -webkit-mask: url(/brand/wordmark.svg) center / contain no-repeat; mask: url(/brand/wordmark.svg) center / contain no-repeat; }
 .brand-tag { margin-inline-start: auto; }
 .sidebar .new-sale { margin: var(--space-2) var(--space-2) var(--space-3); }
 .nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; padding-inline: var(--space-2); }
@@ -178,7 +181,7 @@ h1, h2, h3, p { margin: 0; }
  * The 3px inset keeps focus rings from being clipped by the scroll box. */
 .chip-row { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
 .chip-row::-webkit-scrollbar { display: none; }
-.chip-row > button { flex: 1 1 0; min-height: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--line); background: var(--surface-1); color: var(--text-muted); cursor: pointer; font: var(--type-body-sm); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); transition: background-color 120ms, color 120ms; }
+.chip-row > button { flex: none; min-height: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--line); background: var(--surface-1); color: var(--text-muted); cursor: pointer; font: var(--type-body-sm); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); transition: background-color 120ms, color 120ms; }
 .chip-row > button:hover { background: var(--surface-2); color: var(--text); }
 .chip-row > button[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 500; box-shadow: inset 0 0 0 1px var(--accent-edge); }
 .chip-row .n { opacity: 0.75; font-variant-numeric: tabular-nums; }
@@ -212,6 +215,8 @@ h1, h2, h3, p { margin: 0; }
 .section-title { font: var(--type-overline); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-block-end: var(--space-3); }
 [dir="rtl"] .section-title { letter-spacing: 0; }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
+/* Order page: Progress beside What they ordered on wide screens; one column (Progress first) below 1280. */
+.grid-order { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
 .grid-2-even { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--section-gap); }
 
 /* KpiTile */
@@ -222,6 +227,13 @@ a.tile:hover, button.tile:hover { background: var(--surface-2); }
 button.tile { cursor: pointer; font: inherit; color: inherit; }
 .tile .tile-label { color: var(--text-muted); font: var(--type-body-sm); }
 .tile-value { font: var(--type-title-1); font-variant-numeric: tabular-nums; }
+/* Design (QA 16 Nov, re-checked 30 Nov): tile figures 32 px and 16 × 24 px padding on desktop. */
+@media (min-width: 768px) {
+  .tile { padding: var(--space-4) var(--space-6); }
+  .tile-value { font-size: 32px; line-height: 38px; }
+}
+.tile .tile-sub { text-wrap: balance; }
+.header-date { color: var(--text-muted); font: var(--type-body-sm); white-space: nowrap; margin-inline-end: var(--space-2); }
 .tile .tile-sub { color: var(--text-muted); font: var(--type-caption); }
 .tile-bad .tile-value { color: var(--bad); }
 .tile-accent { background: var(--accent-soft); border-color: var(--accent-line); }
@@ -427,7 +439,7 @@ a.list-row:hover, .list-row.clickable:hover { background: var(--surface-2); }
 
 /* ---------- Sign-in ---------- */
 .login { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-6); padding: var(--page-margin-phone); text-align: center; }
-.login .wordmark { font-weight: 500; letter-spacing: 0.25em; font-size: 18px; }
+.login .wordmark { display: inline-flex; align-items: center; gap: var(--space-3); }
 .login .heads { display: flex; flex-direction: column; gap: var(--space-2); }
 .login .card { width: min(400px, 100%); padding: var(--space-6); text-align: start; }
 .boot { min-height: 100dvh; }
@@ -448,7 +460,6 @@ a.list-row:hover, .list-row.clickable:hover { background: var(--surface-2); }
   .sidebar:not([data-open="true"]) .brand-word, .sidebar:not([data-open="true"]) .brand-tag,
   .sidebar:not([data-open="true"]) .label-text, .sidebar:not([data-open="true"]) .end,
   .sidebar:not([data-open="true"]) .me-text, .sidebar:not([data-open="true"]) .setup-hint .label-text { display: none; }
-  .sidebar:not([data-open="true"]) .brand-mark { background: none; color: var(--text); box-shadow: none; font-size: 20px; }
   .sidebar:not([data-open="true"]) .new-sale { width: 44px; height: 44px; min-height: 44px; padding: 0; margin-inline: 0; }
   .sidebar:not([data-open="true"]) .nav { padding: 0; align-items: center; }
   .sidebar:not([data-open="true"]) .nav-item { width: 44px; justify-content: center; padding: 0; position: relative; }
@@ -459,7 +470,7 @@ a.list-row:hover, .list-row.clickable:hover { background: var(--surface-2); }
   .sidebar[data-open="true"] { box-shadow: var(--shadow-panel); }
   .sidebar .rail-toggle { display: inline-flex; }
   .sidebar[data-open="true"] .rail-toggle { margin-inline-start: auto; }
-  .grid-2 { grid-template-columns: 1fr; }
+  .grid-2, .grid-order { grid-template-columns: 1fr; }
 }
 .rail-badge { display: none; position: absolute; inset-block-start: 6px; inset-inline-end: 6px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--bad-strong); }
 
@@ -536,4 +547,41 @@ a.list-row:hover, .list-row.clickable:hover { background: var(--surface-2); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .spinner { animation: spin 1.6s linear infinite !important; }
   .btn:active, .icon-btn:active, .stepper button:active { transform: none; }
+}
+
+/* ---------- QA round 2 (1 Dec): correction, partly paid, events, settings ---------- */
+.line-change { display: inline-flex; align-items: baseline; gap: 6px; }
+.line-change .to { color: var(--info); font-weight: 600; }
+.banner-correction { border-color: color-mix(in srgb, var(--info) 35%, transparent); background: var(--info-soft); }
+.banner-correction .banner-title { color: var(--info); }
+.outcome-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.outcome-chips button { min-height: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: var(--type-body-sm); cursor: pointer; }
+.outcome-chips button[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 500; box-shadow: inset 0 0 0 1px var(--accent-edge); }
+.invite { display: flex; flex-direction: column; gap: var(--space-3); border-color: var(--accent-line); background: var(--accent-soft); }
+.invite-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.invite-head > .cell-main { flex: 1 1 220px; }
+.stand-stock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.stand-stock > div { background: var(--surface-1); border: 1px solid var(--line-soft); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-direction: column; gap: 2px; }
+.settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
+.settings-nav { position: sticky; inset-block-start: var(--space-4); display: flex; flex-direction: column; gap: 2px; }
+.settings-nav a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--nav-row); padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--text-muted); }
+.settings-nav a:hover { background: var(--surface-2); color: var(--text); }
+.settings-nav a[aria-current="true"] { background: var(--nav-selected); color: var(--on-nav-selected); }
+.doc-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-start: 1px solid var(--line-soft); }
+.doc-row:first-child { border-block-start: 0; padding-block-start: 0; }
+.doc-row .doc-icon { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.doc-row .doc-acts { display: flex; gap: var(--space-2); justify-self: end; }
+@media (max-width: 1023px) {
+  .settings { grid-template-columns: 1fr; }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .settings-nav a { white-space: nowrap; }
+}
+@media (max-width: 767px) {
+  .stand-stock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Agreement and invoices on phone: Download and Upload invoice sit under the text. */
+  .doc-row { grid-template-columns: auto minmax(0, 1fr); }
+  .doc-row .doc-acts { grid-column: 1 / -1; justify-self: stretch; }
+  .doc-row .doc-acts .btn { flex: 1 1 0; }
+  .invite-acts { width: 100%; }
+  .invite-acts .btn { flex: 1 1 0; min-height: var(--control-md); }
 }

@@ -2,9 +2,10 @@
 
 const intlLocale = (l: string) => (l === 'bg' ? 'bg-BG' : l === 'he' ? 'he-IL' : 'en-GB');
 
-// Design system › Numbers, money and dates. Intl gives "6822,72 €" for Bulgarian, so money and
-// numbers are built here: the euro sign always goes first, thousands are grouped also in four-digit
-// numbers, and Hebrew keeps amounts left-to-right with bidi isolation marks.
+// Design system › Numbers, money and dates. Money and numbers are built here. Hebrew keeps amounts
+// left-to-right with bidi isolation marks. Bulgarian follows the Broker design (QA, 30 Nov 2026): the
+// euro sign goes after the amount with a space (Bulgarian National Bank usage, decided 23 Nov), and a
+// four-digit amount has no thousands space (3708,00 €; 12 345,00 € from five digits).
 const SEPARATORS: Record<string, { group: string; decimal: string }> = {
   en: { group: ',', decimal: '.' },
   bg: { group: '\u00A0', decimal: ',' },
@@ -16,15 +17,17 @@ const PDI = '\u2069';
 function grouped(n: number, digits: number, locale: string): string {
   const { group, decimal } = SEPARATORS[locale] ?? SEPARATORS.en;
   const [int, frac] = Math.abs(n).toFixed(digits).split('.');
-  const body = int.replace(/\B(?=(\d{3})+(?!\d))/g, group) + (frac ? decimal + frac : '');
+  const groupIt = locale !== 'bg' || int.length > 4;
+  const body = (groupIt ? int.replace(/\B(?=(\d{3})+(?!\d))/g, group) : int) + (frac ? decimal + frac : '');
   return (n < 0 ? '-' : '') + body;
 }
 
-/** €6,822.72 (EN, HE) · €6 822,72 (BG) */
+/** €6,822.72 (EN, HE) · 6822,72 € and 12 345,00 € (BG) */
 export function formatMoney(cents: number, locale = 'en', opts: { whole?: boolean } = {}): string {
   const digits = opts.whole ? 0 : 2;
   const value = opts.whole ? Math.round(cents / 100) : cents / 100;
-  const text = `${value < 0 ? '-' : ''}€${grouped(Math.abs(value), digits, locale)}`;
+  const sign = value < 0 ? '-' : '';
+  const text = locale === 'bg' ? `${sign}${grouped(Math.abs(value), digits, locale)}\u00A0€` : `${sign}€${grouped(Math.abs(value), digits, locale)}`;
   return locale === 'he' ? LRI + text + PDI : text;
 }
 

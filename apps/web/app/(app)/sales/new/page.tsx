@@ -8,6 +8,7 @@ import {
   FLAVOURS,
   FLAVOUR_NAMES,
   LANGUAGE_NAMES,
+  MAX_DISCOUNT_CENTS,
   PROFORMA_LANGUAGES,
   PROFORMA_VALIDITY_DAYS,
   UNITS_PER_CARTON,
@@ -223,9 +224,10 @@ function EditSale({ c, draft, update, onChangeCustomer, onReview }: { c: Custome
           {c.pendingPriceRequest ? (
             <p className="small row-flex" style={{ gap: 8 }}><span className="flavour-dot" style={{ background: 'var(--warn)', width: 6, height: 6 }} />{t('sale.pendingPrice', { price: fmt.money(c.pendingPriceRequest.targetUnitPriceCents) })}</p>
           ) : (
-            <span>
+            <p className="small muted">
+              {t('sale.lowerPrice')}{' '}
               <button className="link-btn small" disabled={blocked} onClick={() => setPanel('price')}>{t('sale.askAdmin')}</button>
-            </span>
+            </p>
           )}
         </section>
 
@@ -307,7 +309,10 @@ function PricePanel({ c, units, tierCents, onClose }: { c: CustomerDetail; units
   const [price, setPrice] = useState('');
   const [note, setNote] = useState('');
   const cents = Math.round(Number(price.replace(',', '.')) * 100);
-  const valid = Number.isFinite(cents) && cents > 0 && cents < tierCents;
+  // The discount comes out of the commission, so at most €0.50 a unit (Royi, Q04).
+  const floor = tierCents - MAX_DISCOUNT_CENTS;
+  const tooLow = Number.isFinite(cents) && cents > 0 && cents < floor;
+  const valid = Number.isFinite(cents) && cents >= floor && cents < tierCents;
   const send = useMutation({
     mutationFn: () => post(`/customers/${c.id}/price-requests`, { targetUnitPriceCents: cents, note }),
     onSuccess: () => {
@@ -335,7 +340,8 @@ function PricePanel({ c, units, tierCents, onClose }: { c: CustomerDetail; units
       <label className="field">
         <span className="label">{t('target')}</span>
         <input className={`input num ${price && !valid ? 'input-error' : ''}`} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="4.95" />
-        {price && !valid && <span className="error-text">{t('tooHigh')}</span>}
+        {price && !valid && <span className="error-text">{tooLow ? t('tooLow', { price: fmt.money(floor) }) : t('tooHigh')}</span>}
+        {!price && <span className="hint">{t('limit', { price: fmt.money(floor) })}</span>}
       </label>
       {valid && units > 0 && <p className="small muted">{t('impact', { units, amount: fmt.money((tierCents - cents) * units) })}</p>}
       <label className="field">

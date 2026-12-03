@@ -22,7 +22,29 @@ export type AuditAction =
   | 'correction.resolve'
   | 'order.status'
   | 'payment_details.update'
-  | 'payment_details.view';
+  | 'payment_details.view'
+  | 'payment_details.change_requested'
+  | 'payment_details.change_cancelled'
+  | 'payment_details.change_live'
+  | 'customer.send_back'
+  | 'customer.fix_and_send'
+  | 'customer.claim_request'
+  | 'customer.claim_approve'
+  | 'customer.claim_decline'
+  | 'order.part_payment'
+  | 'order.hold_extend'
+  | 'order.call_outcome'
+  | 'commission.pay'
+  | 'credit_note.create'
+  | 'event.create'
+  | 'event.answer'
+  | 'event.sales'
+  | 'event.pay'
+  | 'document.agreement'
+  | 'document.invoice'
+  | 'email.change_requested'
+  | 'email.change_cancelled'
+  | 'email.changed';
 
 /** Immutable trail of who did what, when (PRD NFR Audit). */
 @Injectable()

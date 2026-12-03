@@ -26,7 +26,8 @@ export function proformaEmail(o: OrderRecord, customerName: string, agentName: s
 }
 
 export function reminderDraft(o: OrderRecord, lang: ProformaLanguage, daysLate: number, agentName: string): { subject: string; body: string } {
-  const money = formatMoney(o.totalCents, lang);
+  // Partly paid: ask for what's still owed.
+  const money = formatMoney(Math.max(0, o.totalCents - o.paidCents), lang);
   const due = formatDate(o.dueDate, lang, { year: true });
   if (lang === 'he') {
     return {
@@ -43,5 +44,26 @@ export function reminderDraft(o: OrderRecord, lang: ProformaLanguage, daysLate: 
   return {
     subject: `Reminder: proforma ${o.number} – ${money}`,
     body: `Hello,\n\nProforma ${o.number} for ${money} was due on ${due}${daysLate > 0 ? ` and is now ${daysLate} day${daysLate === 1 ? '' : 's'} late` : ''}. We have not received the payment yet.\n\nPlease transfer the amount quoting ${o.number}. If you have already paid, just reply with the payment confirmation.\n\nThank you,\n${agentName}\nANANDA`,
+  };
+}
+
+/** The 7-day stock hold ran out without payment: tell the customer the stock is no longer reserved. */
+export function holdEndedEmail(o: OrderRecord, agentName: string): { subject: string; text: string } {
+  const money = formatMoney(o.totalCents, o.language);
+  if (o.language === 'he') {
+    return {
+      subject: `ANANDA ${o.number}: המלאי כבר לא שמור`,
+      text: `שלום,\n\nשמרנו עבורכם את המלאי של פרופורמה ${o.number} (${money}) במשך 7 ימים, והתשלום עדיין לא התקבל. המלאי כבר לא שמור.\n\nעדיין אפשר לשלם עם ${o.number} כאסמכתא; נשלח את ההזמנה מהמלאי הזמין.\n\nבברכה,\n${agentName}\nANANDA`,
+    };
+  }
+  if (o.language === 'bg') {
+    return {
+      subject: `ANANDA ${o.number}: стоката вече не е запазена`,
+      text: `Здравейте,\n\nЗапазихме стоката по проформа ${o.number} (${money}) за 7 дни, но все още не сме получили плащането. Стоката вече не е запазена за вас.\n\nВсе още можете да платите с основание ${o.number}; ще изпратим поръчката от наличната стока.\n\nПоздрави,\n${agentName}\nANANDA`,
+    };
+  }
+  return {
+    subject: `ANANDA ${o.number}: your stock is no longer reserved`,
+    text: `Hello,\n\nWe held the stock for proforma ${o.number} (${money}) for 7 days, and we haven't received the payment yet, so it is no longer reserved for you.\n\nYou can still pay with ${o.number} as the reference; we'll ship from the stock available then.\n\nBest regards,\n${agentName}\nANANDA`,
   };
 }

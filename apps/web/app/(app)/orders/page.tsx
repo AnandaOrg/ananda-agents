@@ -57,7 +57,7 @@ export default function OrdersPage() {
   const customers = [...new Map(rows.map((r) => [r.customerId, r.customerName])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   const search = (
-    <div className="search" style={{ minWidth: 240 }}>
+    <div className="search" style={{ minWidth: 300 }}>
       <MagnifyingGlass size={18} />
       <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('orders.searchPlaceholder')} aria-label={t('orders.searchPlaceholder')} />
     </div>
@@ -84,14 +84,14 @@ export default function OrdersPage() {
       <div className="phone-only" style={{ marginBlockEnd: 'var(--section-gap)', width: '100%' }}>{search}</div>
 
       <div className="row-flex desk-only" style={{ marginBlockEnd: 'var(--section-gap)', alignItems: 'stretch' }}>
-        <div className="chip-row grow" role="group" aria-label={t('filters.status')}>
+        <div className="chip-row" role="group" aria-label={t('filters.status')} style={{ minWidth: 0, flex: '0 1 auto' }}>
           {GROUPS.map((g) => (
             <button key={g} aria-pressed={filters.group === g} onClick={() => setFilters({ ...filters, group: g })}>
               {label(g)} <span className="n">· {count(g)}</span>
             </button>
           ))}
         </div>
-        <select className="select" style={{ width: 'auto', minHeight: 'var(--control-sm)', borderRadius: 'var(--radius-full)' }} value={filters.customer} onChange={(e) => setFilters({ ...filters, customer: e.target.value })} aria-label={t('filters.customer')}>
+        <select className="select" style={{ width: 'auto', minHeight: 'var(--control-sm)', borderRadius: 'var(--radius-full)', marginInlineStart: 'auto' }} value={filters.customer} onChange={(e) => setFilters({ ...filters, customer: e.target.value })} aria-label={t('filters.customer')}>
           <option value="all">{t('filters.allCustomers', { n: rows.length })}</option>
           {customers.map(([id, name]) => (
             <option key={id} value={id}>{name}</option>

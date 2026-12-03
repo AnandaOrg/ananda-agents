@@ -11,6 +11,7 @@ import { CustomersModule } from './customers/customers.module';
 import { OrdersModule } from './orders/orders.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AdminModule } from './admin/admin.module';
+import { EventsModule } from './events/events.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { AdminModule } from './admin/admin.module';
     OrdersModule,
     NotificationsModule,
     AdminModule,
+    EventsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

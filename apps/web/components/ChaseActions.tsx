@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRinging, CaretDown, EnvelopeSimple, Phone } from '@phosphor-icons/react';
-import type { ReminderDraft } from '@ananda-agents/shared';
+import { CALL_OUTCOMES, type CallOutcome, type CallOutcomeKind, type ReminderDraft } from '@ananda-agents/shared';
 import { api, post } from '../lib/api';
 import { keys, useErrorText, useFmt } from '../lib/hooks';
 import { Panel, Spinner } from './ui';
@@ -43,7 +43,14 @@ export function ChaseActions({
   }, [open]);
   const tel = phone ? `tel:${phone.replace(/[^\d+]/g, '')}` : undefined;
   const mail = email ? `mailto:${email}?subject=${encodeURIComponent(`ANANDA ${number}`)}` : undefined;
-  const panel = remind && <ReminderPanel orderId={orderId} customerName={customerName} onClose={() => setRemind(false)} />;
+  const [outcome, setOutcome] = useState<Date | null>(null);
+  const called = useAfterCall(setOutcome);
+  const panel = (
+    <>
+      {remind && <ReminderPanel orderId={orderId} customerName={customerName} onClose={() => setRemind(false)} />}
+      {outcome && <CallOutcomePanel orderId={orderId} number={number} customerName={customerName} calledAt={outcome} onClose={() => setOutcome(null)} />}
+    </>
+  );
 
   if (variant === 'menu')
     return (
@@ -53,7 +60,7 @@ export function ChaseActions({
         </button>
         {open && (
           <span className="popover" role="menu" style={{ insetBlockStart: 'calc(100% + 6px)', insetInlineEnd: 0 }}>
-            {tel && <a className="opt" role="menuitem" href={tel} onClick={() => setOpen(false)}><Phone size={18} /> {t('call')}</a>}
+            {tel && <a className="opt" role="menuitem" href={tel} onClick={() => { setOpen(false); called(); }}><Phone size={18} /> {t('call')}</a>}
             {mail && <a className="opt" role="menuitem" href={mail} onClick={() => setOpen(false)}><EnvelopeSimple size={18} /> {t('email')}</a>}
             <button className="opt" role="menuitem" onClick={() => { setOpen(false); setRemind(true); }}><BellRinging size={18} /> {t('remind')}</button>
           </span>
@@ -64,11 +71,92 @@ export function ChaseActions({
 
   return (
     <span className="actions">
-      {tel && <a className="btn btn-sm" href={tel} aria-label={`${t('call')} ${customerName}`}><Phone size={16} /> {t('call')}</a>}
+      {tel && <a className="btn btn-sm" href={tel} onClick={called} aria-label={`${t('call')} ${customerName}`}><Phone size={16} /> {t('call')}</a>}
       {mail && <a className="btn btn-sm" href={mail} aria-label={`${t('email')} ${customerName}`}><EnvelopeSimple size={16} /> {t('email')}</a>}
       <button className="btn btn-sm" onClick={() => setRemind(true)}><BellRinging size={16} /> {t('remind')}</button>
       {panel}
     </span>
+  );
+}
+
+/**
+ * After Call (Royi, Q22): "How did the call go?" opens when the Broker comes back to the app from the phone
+ * call. On a computer, where tel: may not leave the page, it opens after a moment instead.
+ */
+function useAfterCall(open: (at: Date) => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cleanup = useRef<() => void>(() => {});
+  useEffect(() => () => cleanup.current(), []);
+  return () => {
+    cleanup.current();
+    const at = new Date();
+    let left = false;
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') left = true;
+      else if (left) done();
+    };
+    const done = () => {
+      cleanup.current();
+      open(at);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    timer.current = setTimeout(() => !left && done(), 2000);
+    cleanup.current = () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (timer.current) clearTimeout(timer.current);
+    };
+  };
+}
+
+/** "Will pay this week" etc., plus the Broker's line if there is one. */
+export function useCallOutcomeText() {
+  const t = useTranslations('callOutcome');
+  return (c: CallOutcome) => [t(c.outcome), c.note].filter(Boolean).join(' · ');
+}
+
+function CallOutcomePanel({ orderId, number, customerName, calledAt, onClose }: { orderId: string; number: string; customerName: string; calledAt: Date; onClose: () => void }) {
+  const t = useTranslations('callOutcome');
+  const fmt = useFmt();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [pick, setPick] = useState<CallOutcomeKind | null>(null);
+  const [note, setNote] = useState('');
+  const save = useMutation({
+    mutationFn: () => post(`/orders/${orderId}/call-outcomes`, { outcome: pick, note: note.trim() || undefined }),
+    onSuccess: () => {
+      for (const k of [keys.collections, keys.order(orderId)]) void qc.invalidateQueries({ queryKey: k });
+      toast(t('saved', { number }));
+      onClose();
+    },
+  });
+  return (
+    <Panel
+      title={t('title')}
+      sub={t('sub', { customer: customerName, number, time: calledAt.toLocaleTimeString(fmt.locale, { hour: '2-digit', minute: '2-digit' }) })}
+      onClose={onClose}
+      error={save.error ? errorText(save.error) : undefined}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>{t('skip')}</button>
+          <button className="btn btn-primary" disabled={!pick} aria-busy={save.isPending} onClick={() => !save.isPending && save.mutate()}>
+            {save.isPending && <Spinner />}
+            {t('save')}
+          </button>
+        </>
+      }
+    >
+      <div className="outcome-chips" role="group" aria-label={t('title')}>
+        {CALL_OUTCOMES.map((o) => (
+          <button key={o} aria-pressed={pick === o} onClick={() => setPick(o)}>{t(o)}</button>
+        ))}
+      </div>
+      <label className="field">
+        <span className="label">{t('note')}</span>
+        <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t('notePlaceholder')} />
+      </label>
+      <p className="hint">{t('seen')}</p>
+    </Panel>
   );
 }
 

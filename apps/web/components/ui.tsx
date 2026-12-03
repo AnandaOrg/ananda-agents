@@ -39,6 +39,8 @@ export function CustomerStatusChip({ chip }: { chip: CustomerChip }) {
       return <Pill tone="bad">{t('late', { n: chip.days })}</Pill>;
     case 'waiting_for_approval':
       return <Pill tone="info">{t('waiting_for_approval')}</Pill>;
+    case 'needs_changes':
+      return <Pill tone="warn">{t('needs_changes')}</Pill>;
     case 'owes':
       return <Pill tone="warn">{t('owes')}</Pill>;
     case 'paid_up':
@@ -50,9 +52,10 @@ export function CustomerStatusChip({ chip }: { chip: CustomerChip }) {
   }
 }
 
-export function CommissionChip({ status }: { status: 'coming' | 'paid' | 'none' }) {
+export function CommissionChip({ status }: { status: 'coming' | 'ready' | 'paid' | 'none' }) {
   const t = useTranslations('status');
   if (status === 'none') return <Pill tone="mute">{t('cancelled')}</Pill>;
+  if (status === 'ready') return <Pill tone="info">{t('readyToPay')}</Pill>;
   return status === 'paid' ? <Pill tone="good">{t('commissionPaid')}</Pill> : <Pill tone="warn">{t('coming')}</Pill>;
 }
 
@@ -118,6 +121,7 @@ export function PageHeader({ title, line, sub, actions, back, date }: { title: R
   const t = useTranslations('common');
   const fmt = useFmt();
   // Top-level pages carry today's date above the title, on phone and desktop alike.
+  // On desktop the date sits in the top bar (design); on the phone it stays above the title.
   const above = date ? <span className="num">{fmt.date(new Date(), true)}</span> : line;
   return (
     <div className={`page-header ${back ? 'has-back' : ''}`}>
@@ -128,7 +132,7 @@ export function PageHeader({ title, line, sub, actions, back, date }: { title: R
           </Link>
         )}
         <div>
-          {above && <span className="line">{above}</span>}
+          {above && <span className={`line ${date ? 'phone-only' : ''}`}>{above}</span>}
           <h1>{title}</h1>
           {sub && <span className="sub">{sub}</span>}
         </div>

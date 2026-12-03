@@ -151,24 +151,41 @@ test('Journey 1: VAT search → add → approve → sell → proforma sent', asy
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
 
-  // Lifecycle through the Admin: paid → warehouse → delivered → invoice; commission becomes Paid.
+  // Lifecycle through the Admin: paid → warehouse → delivered → invoice; the commission is Ready to pay,
+  // then Paid once the Admin pays it out. Earnings are before VAT (Royi, D4).
   for (const to of ['paid', 'sent_to_warehouse', 'delivered', 'invoice_issued']) {
     const body = to === 'paid' ? { code: await freshCode('admin@ananda.test') } : undefined;
     assert.equal((await admin('POST', `/admin/orders/${a.body.orderId}/status/${to}`, body)).status, 201, to);
   }
-  const earnings = await ivan('GET', '/earnings');
-  const row = earnings.body.orders.find((o: any) => o.id === a.body.orderId);
-  assert.equal(row.commissionStatus, 'paid');
-  assert.ok(earnings.body.paidThisMonthCents >= 17_280);
+  let earnings = await ivan('GET', '/earnings');
+  assert.equal(earnings.body.orders.find((o: any) => o.id === a.body.orderId).commissionStatus, 'ready');
+  assert.equal((await admin('POST', `/admin/orders/${a.body.orderId}/pay-commission`)).status, 201);
+  earnings = await ivan('GET', '/earnings');
+  assert.equal(earnings.body.orders.find((o: any) => o.id === a.body.orderId).commissionStatus, 'paid');
+  assert.ok(earnings.body.paidThisYearCents >= 14_400);
+  // Paying it out took the demo credit note (€120 for 10 returned cartons) off this payout.
+  assert.equal(earnings.body.creditNotes.length, 0);
+  // Paid in full: the customer's 6 months now run from this payment.
+  const customer = await ivan('GET', `/customers/${id}`);
+  assert.equal(customer.body.ownedFrom, 'payment');
+  assert.equal(customer.body.lastPaidOrder.number, a.body.number);
 });
 
-test('ownership: free customer is claimed, another agent\'s stays private', async () => {
+test('ownership: a claim waits for the Admin, another agent\'s customer stays private', async () => {
   const ivan = await session('ivan@ananda.test');
+  const admin = await session('admin@ananda.test');
   const free = await ivan('GET', '/customers/search?q=BG103562271');
   assert.equal(free.body.vat.ananda.state, 'free');
   assert.equal((await ivan('POST', `/customers/${free.body.vat.ananda.customerId}/claim`)).status, 201);
+  // Ask to claim (Royi, Q07): still free until an Admin approves.
+  const asked = await ivan('GET', '/customers/search?q=BG103562271');
+  assert.equal(asked.body.vat.ananda.state, 'free');
+  assert.equal(asked.body.vat.ananda.claimPending, true);
+  const claim = (await admin('GET', '/admin/queue')).body.requests.find((r: any) => r.type === 'claim');
+  assert.equal((await admin('POST', `/admin/requests/${claim.id}/approve`, {})).status, 201);
   const mine = await ivan('GET', '/customers/search?q=BG103562271');
   assert.equal(mine.body.vat.ananda.state, 'own');
+  assert.ok((await ivan('GET', '/notifications')).body.items.some((n: any) => n.type === 'claim_approved'));
 
   const other = await ivan('GET', '/customers/search?q=BG115620839');
   const m = other.body.vat.ananda;
@@ -178,7 +195,7 @@ test('ownership: free customer is claimed, another agent\'s stays private', asyn
   assert.equal(JSON.stringify(other.body).includes('totalCents'), false, 'no deals exposed');
   assert.equal((await ivan('GET', `/customers/${m.customerId}`)).status, 403);
   assert.equal((await ivan('POST', `/customers/${m.customerId}/claim`)).status, 409);
-  assert.equal((await ivan('POST', `/customers/${m.customerId}/take-over`, { note: 'They called me' })).status, 201);
+  assert.equal((await ivan('POST', `/customers/${m.customerId}/take-over`, { reason: 'customer_asked', note: 'They called me' })).status, 201);
   assert.equal((await ivan('POST', `/customers/${m.customerId}/remind-when-free`)).status, 201);
   const again = await ivan('GET', '/customers/search?q=BG115620839');
   assert.equal(again.body.vat.ananda.takeOverPending, true);
@@ -213,6 +230,16 @@ test('payment details: invalid IBAN refused, valid one masked with bank and BIC'
   assert.equal(me.payment.ibanMasked, 'IBAN ····5678');
   assert.equal(me.payment.bic, 'BNBGBGSD');
   assert.equal(JSON.stringify(me).includes('BNBG96611020345678'), false, 'full IBAN never returned');
+
+  // A change waits 24 hours before payouts go to it, and can be cancelled until then.
+  const change = await ivan('PUT', '/me/payment-details', { accountHolder: 'Ivan Petrov', iban: 'BG18 RZBB 9155 0123 4567 89' });
+  assert.equal(change.status, 200, JSON.stringify(change.body));
+  const pending = (await ivan('GET', '/me')).body.payment;
+  assert.equal(pending.ibanMasked, 'IBAN ····5678', 'old account still pays');
+  assert.equal(pending.pending.ibanMasked, 'IBAN ····6789');
+  assert.ok(Date.parse(pending.pending.from) > Date.now() + 23 * 3_600_000);
+  assert.equal((await ivan('DELETE', '/me/payment-details/pending')).status, 200);
+  assert.equal((await ivan('GET', '/me')).body.payment.pending, null);
 });
 
 test('access: agents cannot use admin routes; anonymous gets 401', async () => {
@@ -275,7 +302,7 @@ test('sign-in: link once, two steps, recovery code, payment needs the code', asy
 test('proforma in Hebrew: PDF and the customer e-mail', async () => {
   const ivan = await session('ivan@ananda.test');
   const list = await ivan('GET', '/customers');
-  const c = list.body.customers.find((x: any) => !['waiting_for_approval', 'rejected', 'new'].includes(x.chip.kind)) ?? list.body.customers[0];
+  const c = list.body.customers.find((x: any) => !['waiting_for_approval', 'needs_changes', 'rejected', 'new'].includes(x.chip.kind)) ?? list.body.customers[0];
   const since = Date.now();
   const sale = await ivan('POST', '/sales', { customerId: c.id, cartons: { gaia: 2 }, language: 'he', idempotencyKey: crypto.randomUUID() });
   assert.equal(sale.status, 201, JSON.stringify(sale.body));
@@ -290,4 +317,122 @@ test('proforma in Hebrew: PDF and the customer e-mail', async () => {
     if (!subject) await new Promise((r) => setTimeout(r, 250));
   }
   assert.match(subject, /ANANDA פרופורמה S-\d{4}/);
+});
+
+test('corrections: new cartons, pending on the order, applied when approved; declined says so', async () => {
+  const ivan = await session('ivan@ananda.test');
+  const admin = await session('admin@ananda.test');
+  const order = (await ivan('GET', '/orders')).body.find((o: any) => o.customerName === 'Sofia Rooftop Bar' && o.status === 'late');
+  const before = (await ivan('GET', `/orders/${order.id}`)).body;
+  const kyoto = before.lines.find((l: any) => l.flavour === 'kyoto').cartons;
+  const cartons = Object.fromEntries(before.lines.map((l: any) => [l.flavour, l.flavour === 'kyoto' ? kyoto - 4 : l.cartons]));
+  assert.equal((await ivan('POST', `/orders/${order.id}/corrections`, { cartons, note: 'Smaller bar fridge' })).status, 201);
+  assert.equal((await ivan('POST', `/orders/${order.id}/corrections`, { note: 'again' })).status, 409, 'one open correction at a time');
+  const pending = (await ivan('GET', `/orders/${order.id}`)).body.corrections[0];
+  assert.equal(pending.status, 'pending');
+  assert.deepEqual(pending.lines, [{ flavour: 'kyoto', from: kyoto, to: kyoto - 4 }]);
+  const r = (await admin('GET', '/admin/queue')).body.requests.find((x: any) => x.type === 'correction' && x.orderNumber === order.number);
+  assert.equal((await admin('POST', `/admin/requests/${r.id}/approve`, {})).status, 201);
+  const after = (await ivan('GET', `/orders/${order.id}`)).body;
+  assert.equal(after.lines.find((l: any) => l.flavour === 'kyoto').cartons, kyoto - 4);
+  assert.ok(after.totalCents < before.totalCents);
+  // A declined one is its own notification, with the reason.
+  assert.equal((await ivan('POST', `/orders/${order.id}/corrections`, { note: 'Change the delivery day' })).status, 201);
+  const r2 = (await admin('GET', '/admin/queue')).body.requests.find((x: any) => x.type === 'correction' && x.orderNumber === order.number);
+  assert.equal((await admin('POST', `/admin/requests/${r2.id}/decline`, { note: 'Already packed' })).status, 201);
+  const n = (await ivan('GET', '/notifications')).body.items.find((x: any) => x.type === 'correction_declined');
+  assert.equal(n.params.note, 'Already packed');
+});
+
+test('part payment: stays unpaid, owes the rest; full payment closes it', async () => {
+  const ivan = await session('ivan@ananda.test');
+  const admin = await session('admin@ananda.test');
+  const o = (await ivan('GET', '/orders')).body.find((x: any) => x.customerName === 'Bar Lisboa' && x.owedCents > 0);
+  const part = await admin('POST', `/admin/orders/${o.id}/status/paid`, { code: await freshCode('admin@ananda.test'), amountCents: 20_000 });
+  assert.equal(part.status, 201, JSON.stringify(part.body));
+  const now = (await ivan('GET', `/orders/${o.id}`)).body;
+  assert.equal(now.paidCents, 20_000);
+  assert.equal(now.owedCents, o.totalCents - 20_000);
+  assert.notEqual(now.status, 'paid');
+  const tooMuch = await admin('POST', `/admin/orders/${o.id}/status/paid`, { code: await freshCode('admin@ananda.test'), amountCents: o.totalCents });
+  assert.equal(tooMuch.body.message, 'bad_amount');
+  assert.equal((await admin('POST', `/admin/orders/${o.id}/status/paid`, { code: await freshCode('admin@ananda.test') })).status, 201);
+  assert.equal((await ivan('GET', `/orders/${o.id}`)).body.status, 'paid');
+});
+
+test('stock hold: extended once by 7 days; call outcome saved on the order', async () => {
+  const ivan = await session('ivan@ananda.test');
+  const customers = (await ivan('GET', '/customers')).body.customers;
+  const sea = customers.find((c: any) => c.name === 'Sea Garden Bistro');
+  const sale = await ivan('POST', '/sales', { customerId: sea.id, cartons: { aloha: 2 }, language: 'en', idempotencyKey: crypto.randomUUID() });
+  const before = (await ivan('GET', `/orders/${sale.body.orderId}`)).body;
+  assert.equal(before.hold.canExtend, true);
+  const ext = await ivan('POST', `/orders/${sale.body.orderId}/extend-hold`);
+  assert.equal(ext.status, 201);
+  assert.equal(Date.parse(ext.body.holdUntil) - Date.parse(before.hold.until), 7 * 86_400_000);
+  assert.equal((await ivan('POST', `/orders/${sale.body.orderId}/extend-hold`)).body.message, 'hold_extended_once');
+  const call = await ivan('POST', `/orders/${sale.body.orderId}/call-outcomes`, { outcome: 'gave_a_date', note: 'Paying Friday' });
+  assert.equal(call.status, 201);
+  assert.equal((await ivan('GET', `/orders/${sale.body.orderId}`)).body.lastCall.note, 'Paying Friday');
+});
+
+test('sent back for changes: reason shown, fix and send goes for approval again', async () => {
+  const ivan = await session('ivan@ananda.test');
+  const admin = await session('admin@ananda.test');
+  const c = (await admin('GET', '/admin/queue')).body.customers.find((x: any) => x.name === 'Hotel Marinela Group');
+  assert.equal((await admin('POST', `/admin/customers/${c.id}/send-back`, { note: 'The delivery address is missing' })).status, 201);
+  const row = (await ivan('GET', '/customers')).body.customers.find((x: any) => x.id === c.id);
+  assert.equal(row.chip.kind, 'needs_changes');
+  assert.equal(row.reason, 'The delivery address is missing');
+  const fixed = await ivan('PUT', `/customers/${c.id}`, { contactName: 'Daniela Hristova', phone: '+359 2 969 2222', email: 'fnb@marinela.test', deliveryAddress: 'Service entrance, bul. James Bourchier 100, Sofia' });
+  assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
+  assert.equal((await ivan('GET', `/customers/${c.id}`)).body.status, 'waiting_for_approval');
+});
+
+test('events: invitation answered, changed back; past event with commission', async () => {
+  const ivan = await session('ivan@ananda.test');
+  const ev = (await ivan('GET', '/events')).body;
+  assert.equal(ev.kpi.waiting, 1);
+  const fair = ev.upcoming[0];
+  assert.equal(fair.stock.length, 4);
+  assert.equal((await ivan('POST', `/events/${fair.id}/answer`, { answer: 'yes' })).status, 201);
+  assert.equal((await ivan('GET', '/events')).body.kpi.waiting, 0);
+  assert.equal((await ivan('POST', `/events/${fair.id}/answer`, { answer: null })).status, 201);
+  assert.equal(ev.past[0].cartonsSold, 36);
+  assert.equal(ev.past[0].commission.netCents, 43_200);
+});
+
+test('lower price: at most €0.50 a unit below the lowest price', async () => {
+  const ivan = await session('ivan@ananda.test');
+  const c = (await ivan('GET', '/customers')).body.customers.find((x: any) => x.name === 'Minimart');
+  const r = await ivan('POST', `/customers/${c.id}/price-requests`, { targetUnitPriceCents: 300 });
+  assert.equal(r.body.message, 'discount_too_big');
+});
+
+test('profile: a new sign-in e-mail changes only when its link is opened', async () => {
+  const maria = await session('maria@ananda.test');
+  async function confirmLink(to: string, since: number) {
+    for (let i = 0; i < 40; i++) {
+      const msgs = (await (await fetch(`${MAILPIT}/api/v1/messages?limit=30`)).json()).messages;
+      const m = msgs.find((x: any) => x.To.some((t: any) => t.Address === to) && Date.parse(x.Created) >= since - 1000 && /Confirm your new ANANDA e-mail|Потвърдете|אישור הדוא/.test(x.Subject));
+      if (m) return /token=([A-Za-z0-9_-]+)/.exec((await (await fetch(`${MAILPIT}/api/v1/message/${m.ID}`)).json()).Text)![1];
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error('no confirm e-mail');
+  }
+  assert.equal((await maria('PATCH', '/me/profile', { name: 'Maria Georgieva', phone: '+359 887 654 321' })).status, 200);
+  assert.equal((await maria('POST', '/me/email', { email: 'ivan@ananda.test' })).body.message, 'email_taken');
+  const since = Date.now();
+  assert.equal((await maria('POST', '/me/email', { email: 'maria.g@ananda.test' })).status, 201);
+  let me = (await maria('GET', '/me')).body;
+  assert.equal(me.email, 'maria@ananda.test', 'unchanged until the link is opened');
+  assert.equal(me.pendingEmail, 'maria.g@ananda.test');
+  const token = await confirmLink('maria.g@ananda.test', since);
+  const ok = await fetch(`${API}/me/email/confirm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+  assert.equal(ok.status, 201);
+  me = (await maria('GET', '/me')).body;
+  assert.equal(me.email, 'maria.g@ananda.test');
+  assert.equal(me.pendingEmail, null);
+  const again = await fetch(`${API}/me/email/confirm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+  assert.equal((await again.json()).message, 'link_invalid', 'a link works once');
 });
